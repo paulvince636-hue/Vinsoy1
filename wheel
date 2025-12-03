@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wheel of Names Spinner</title>
+    <!-- Load Tailwind CSS --><script src="https://cdn.tailwindcss.com"></script>
+    <!-- Configure Tailwind to use Inter font and custom colors --><script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    // Matching colors closer to the reference image
+                    colors: {
+                        'brand-blue': '#4285F4', // Google Blue
+                        'brand-red': '#EA4335',  // Google Red
+                        'brand-green': '#34A853', // Google Green (Used for pointer)
+                        'brand-yellow': '#FBBC05',// Google Yellow
+                        'primary-text': '#202124',
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Custom CSS for the canvas, pointer, and animations --><style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;700;900&display=swap');
+        
+        /* Ensure the main container takes up the viewport height */
+        #app-container {
+            min-height: calc(100vh - 56px); /* Adjusted for the header height */
+            margin-top: 56px; /* Offset for the fixed header */
+        }
+
+        /* Canvas styling */
+        #wheelCanvas {
+            /* Deeper shadow for the 3D effect seen in the original image */
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(0, 0, 0, 0.1); 
+            border-radius: 9999px;
+            transition: transform 0.1s ease-out;
+        }
+
+        /* Pointer element (Arrow on the right side) */
+        #pointer {
+            width: 0;
+            height: 0;
+            border-top: 20px solid transparent; /* Slightly smaller pointer */
+            border-bottom: 20px solid transparent;
+            /* This color will be set dynamically by JavaScript */
+            border-right: 30px solid #FBBC05; 
+            position: absolute;
+            top: 50%; /* Center vertically */
+            right: 0; 
+            /* Shifted 15px right (half of 30px width) so only half the arrow overlaps the wheel */
+            transform: translateY(-50%) translateX(15px); 
+            z-index: 10;
+            /* Drop shadow filter to simulate the 3D beveled look */
+            filter: drop-shadow(2px 2px 3px rgba(0,0,0,0.4)) drop-shadow(-1px -1px 1px rgba(255,255,255,0.7));
+        }
+
+        /* List item styling to look cleaner */
+        .entry-item {
+            padding: 8px 0; /* Slightly more vertical padding */
+            border-bottom: 1px solid #eee;
+            transition: all 0.1s ease;
+        }
+        .entry-item:hover {
+            background-color: #f5f5f5;
+        }
+
+        /* Animations for Result Modal */
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        /* Winner Name Styling (Updated font weight to match the thin text in the image) */
+        #winnerName {
+            font-size: 3.5rem; 
+            font-weight: 200; /* Lighter font weight for better fidelity */
+            color: #555; 
+            margin: 2rem 0;
+        }
+
+        /* Modal specific styling: Increased max-width for "longer width" */
+        .result-modal-content {
+            padding: 0; 
+            overflow: hidden; 
+            box-shadow: 0 6px 15px rgba(0, 0, 0, 0.3); 
+            max-width: 700px; /* Set to be wider */
+        }
+
+        /* Modal header color and style (Default to Yellow but JS will change it) */
+        .modal-header {
+            padding: 1rem 1.5rem;
+            color: #202124; /* Dark text for light header colors */
+            font-weight: 700;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background-color: #FBBC05; /* Default to brand-yellow */
+        }
+        
+        /* Adjust text color for dark segment headers (Blue/Red/Green) */
+        .modal-header.is-dark {
+            color: white; 
+        }
+
+        .modal-footer {
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            padding: 0.75rem 1.5rem;
+            border-top: 1px solid #ddd;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans">
+
+    <!-- TOP NAVIGATION BAR (Fixed) --><header class="fixed top-0 left-0 right-0 h-14 bg-brand-blue border-b border-gray-700 shadow-lg z-50 flex items-center px-4 md:px-6">
+        <h1 class="text-xl font-bold text-white flex items-center">
+             <!-- Placeholder logo --><img src="https://placehold.co/24x24/FFFFFF/4285F4?text=W" alt="Logo" class="mr-2 rounded-full">
+            wheelofnames.com
+        </h1>
+        <!-- Placeholder for Menu items --><nav class="ml-auto flex items-center space-x-4 text-sm text-white font-medium">
+            <span>Customize</span>
+            <span>New</span>
+            <span>Open</span>
+            <span>Save</span>
+            <span>Share</span>
+            <span class="text-white">English</span>
+        </nav>
+    </header>
+
+    <!-- Main Application Container --><div id="app-container" class="flex flex-col lg:flex-row p-4 sm:p-8">
+        
+        <!-- Main Content Area --><main class="flex flex-col lg:flex-row w-full gap-8">
+            
+            <!-- Wheel Area (Left/Center) -->
+            <div id="wheel-area" class="flex-grow flex flex-col items-center justify-start relative pt-2 px-4 pb-4 rounded-xl bg-white shadow-xl">
+                
+                <!-- Canvas Container (Square Aspect) --><div id="canvas-wrapper" class="relative max-w-lg w-full aspect-square flex items-center justify-center">
+                    <canvas id="wheelCanvas" class="w-full h-full cursor-pointer"></canvas>
+                    
+                    <!-- Pointer --><div id="pointer"></div>
+                </div>
+            </div>
+
+            <!-- Entries Sidebar (Right) --><aside id="sidebar" class="w-full lg:w-96 bg-white p-0 rounded-lg shadow-xl border border-gray-200 flex flex-col min-h-full">
+                
+                <!-- Tab Header --><div class="flex border-b border-gray-200">
+                    <div class="px-6 py-3 border-b-2 border-brand-blue font-bold text-sm text-primary-text">
+                        Entries <span id="entryCount" class="font-normal text-gray-500">(0)</span>
+                    </div>
+                    <div class="px-6 py-3 font-medium text-sm text-gray-500 hover:text-primary-text cursor-pointer">
+                        Results <span class="font-normal text-gray-500">(0)</span>
+                    </div>
+                    <button class="ml-auto px-4 text-sm text-gray-500 hover:text-primary-text">Hide</button>
+                </div>
+
+                <!-- Sidebar Controls --><div class="p-4 flex flex-col space-y-4 border-b border-gray-200">
+                    <div class="flex justify-between space-x-2">
+                        <button class="flex-1 py-2 px-3 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50">Shuffle</button>
+                        <button class="flex-1 py-2 px-3 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50">Sort</button>
+                        <button class="flex-1 py-2 px-3 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50">Add image</button>
+                    </div>
+                    <div class="items-center text-xs text-gray-600">
+                        <input type="checkbox" id="advanced" class="mr-2 rounded text-brand-blue">
+                        <label for="advanced">Advanced</label>
+                    </div>
+                </div>
+
+                <!-- New Entry Input --><div class="p-4 border-b border-gray-200">
+                    <input type="text" id="newEntryInput" placeholder="Add a name or item..." class="w-full p-2 border border-gray-300 rounded-lg text-sm focus:ring-brand-blue focus:border-brand-blue transition">
+                    <p id="loadingStatus" class="text-xs text-center text-gray-500 hidden mt-2">Loading data...</p>
+                    <button id="addEntryButton" class="hidden"></button>
+                </div>
+                
+                <!-- Entries List Container (Scrolling Area) --><div id="entriesList" class="flex-grow space-y-0 overflow-y-auto px-4 text-sm max-h-96 lg:max-h-full">
+                    <!-- Entries will be inserted here by JavaScript -->
+                    
+                    <!-- HUGE SPACER: Pushes the manual controls far down the scrollable area -->
+                    <div class="h-[1200px]" id="scrollSpacer"></div> 
+
+                    <!-- MANUAL WINNER SELECTION (CHEAT MODE) - Now far down the scrolling list -->
+                    <div class="mt-4 pt-4 border-t border-gray-200" id="manualControlsWrapper">
+                        <label class="flex items-center space-x-2 cursor-pointer mb-3">
+                            <input type="checkbox" id="manualModeToggle" class="rounded text-brand-blue">
+                            <span class="text-sm font-semibold text-primary-text">Enable Manual Winner Selection</span>
+                        </label>
+
+                        <div id="manualControls" class="space-y-2 opacity-50 pointer-events-none transition-opacity duration-300">
+                            <select id="manualWinnerSelect" class="w-full p-2 border border-gray-300 rounded-lg text-sm bg-white"></select>
+                            <p class="text-xs text-gray-500">The wheel will automatically stop on this name.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Footer/Clear (Remains outside the scrolling area) --><div class="p-4 text-xs text-gray-500 border-t border-gray-200 flex justify-between items-center">
+                    <p id="dataMode">Version 379</p>
+                    <button id="clearAllButton" class="text-brand-blue hover:underline disabled:opacity-50" disabled>
+                        Clear All
+                    </button>
+                </div>
+
+                 <button id="spinButton" class="hidden"></button> 
+            </aside>
+        </main>
+    </div>
+
+    <!-- Result Modal --><div id="resultModal" class="fixed inset-0 bg-black bg-opacity-70 hidden items-center justify-center p-4 z-50">
+        <!-- Added rounded-xl class here for soft corners -->
+        <div id="modalContent" class="bg-white shadow-2xl w-full result-modal-content rounded-xl">
+            <!-- Header Bar (Color set dynamically by JS) --><div id="modalHeader" class="modal-header">
+                <h3 class="text-lg font-bold" id="modalHeaderText">We have a winner!</h3>
+                <button id="closeModalX" class="text-white opacity-70 hover:opacity-100 text-2xl leading-none">&times;</button>
+            </div>
+            
+            <!-- Winner Content --><div class="p-8 text-center">
+                <p id="winnerName" class="break-words"></p>
+            </div>
+
+            <!-- Footer Buttons (Styled to match the image) --><div class="modal-footer">
+                <!-- Close Button: Simple text, minimal padding/styling to match the image -->
+                <button id="closeModalButton" class="text-sm text-gray-500 hover:text-gray-700 font-medium transition mr-4 p-2">
+                    Close
+                </button>
+                <!-- Remove Button: Solid blue, rounded, pronounced shadow -->
+                <button id="removeWinnerButton" class="py-2 px-4 bg-brand-blue hover:bg-blue-600 text-white text-sm font-semibold rounded shadow-lg transition duration-200">
+                    Remove
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Firebase Imports and Logic --><script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, onSnapshot, doc, addDoc, deleteDoc, writeBatch, query } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- GLOBAL SETUP ---
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null; 
+
+        let db;
+        let auth;
+        let userId = null;
+        let isAuthReady = false;
+        let useLocalData = false; // NEW FLAG: True if Firebase config is missing
+        
+        // Wheel State
+        let entries = [];
+        let canvas;
+        let ctx;
+        let rotationAngle = 0; // Current rotation angle of the wheel (in degrees)
+        let isSpinning = false;
+        
+        // --- MANUAL MODE STATE ---
+        let isManualModeEnabled = false;
+        let manualWinnerId = null; 
+        
+        let idleAnimationId = null;
+        const IDLE_SPEED = 0.2; // Degrees per frame
+        
+        const colorPalette = ['#EA4335', '#FBBC05', '#34A853', '#4285F4']; // Red, Yellow, Green, Blue
+        let lastWinnerId = null; // Store ID of the last winner for removal
+
+        // DOM Elements
+        const canvasWrapper = document.getElementById('canvas-wrapper');
+        const wheelCanvas = document.getElementById('wheelCanvas');
+        const spinButton = document.getElementById('spinButton'); 
+        const newEntryInput = document.getElementById('newEntryInput');
+        const entriesList = document.getElementById('entriesList');
+        const entryCountSpan = document.getElementById('entryCount');
+        const clearAllButton = document.getElementById('clearAllButton');
+        const loadingStatus = document.getElementById('loadingStatus');
+        const pointerEl = document.getElementById('pointer'); 
+        const dataModeEl = document.getElementById('dataMode');
+        
+        // --- MANUAL MODE DOM ELEMENTS ---
+        const manualModeToggle = document.getElementById('manualModeToggle');
+        const manualControls = document.getElementById('manualControls');
+        const manualWinnerSelect = document.getElementById('manualWinnerSelect');
+        const scrollSpacer = document.getElementById('scrollSpacer'); 
+        
+        // Modal Elements
+        const resultModal = document.getElementById('resultModal');
+        const modalHeader = document.getElementById('modalHeader');
+        const winnerNameEl = document.getElementById('winnerName');
+        const closeModalButton = document.getElementById('closeModalButton');
+        const closeModalX = document.getElementById('closeModalX');
+        const removeWinnerButton = document.getElementById('removeWinnerButton');
+        
+        // --- FIREBASE INITIALIZATION AND AUTH ---
+
+        function isFirebaseConfigEmpty(config) {
+            return !config || Object.keys(config).length === 0;
+        }
+
+        async function initializeFirebase() {
+            // Check if firebase config is missing (common when running locally)
+            if (isFirebaseConfigEmpty(firebaseConfig)) {
+                useLocalData = true;
+                loadingStatus.textContent = 'Running in Local Mode (Data not saved)';
+                dataModeEl.textContent = 'Version 379 (Local Mode)';
+                setupLocalData(); // Skip Firebase and use local storage
+                loadingStatus.classList.add('hidden');
+                return;
+            }
+            
+            loadingStatus.classList.remove('hidden');
+            dataModeEl.textContent = 'Version 379 (Cloud Mode)';
+
+            try {
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                userId = auth.currentUser?.uid || crypto.randomUUID();
+                isAuthReady = true;
+                loadingStatus.classList.add('hidden');
+                
+                setupRealtimeListener();
+
+            } catch (error) {
+                console.error("Firebase initialization or authentication failed. Falling back to Local Mode.", error);
+                // Fallback to local mode if Firebase fails to connect/auth
+                useLocalData = true;
+                loadingStatus.textContent = 'Auth Failed. Using Local Mode.';
+                dataModeEl.textContent = 'Version 379 (Local Mode - Failed Cloud)';
+                setupLocalData();
+            }
+        }
+
+        // --- FIRESTORE DATA HANDLING ---
+
+        function getEntriesCollection() {
+            // Path: /artifacts/{appId}/users/{userId}/wheel_entries
+            const entriesCollectionPath = `artifacts/${appId}/users/${userId}/wheel_entries`;
+            return collection(db, entriesCollectionPath);
+        }
+
+        function setupRealtimeListener() {
+            if (!isAuthReady) return;
+
+            const q = query(getEntriesCollection());
+
+            // Listen for real-time updates
+            onSnapshot(q, (snapshot) => {
+                const newEntries = [];
+                snapshot.forEach(doc => {
+                    newEntries.push({ id: doc.id, ...doc.data() });
+                });
+                entries = newEntries.sort((a, b) => a.timestamp - b.timestamp);
+                
+                updateWheelAndList();
+            }, (error) => {
+                console.error("Firestore listener error:", error);
+            });
+        }
+
+        // --- LOCAL DATA HANDLING (NEW) ---
+        function setupLocalData() {
+            // Start with empty entries and immediately update UI
+            entries = [];
+            updateWheelAndList();
+        }
+
+        // Helper to generate a unique ID for local entries
+        function generateLocalId() {
+            return 'local-' + Date.now() + '-' + Math.random().toString(36).substring(2, 9);
+        }
+
+        function addLocalEntry(name) {
+            entries.push({
+                id: generateLocalId(),
+                name: name.trim(),
+                timestamp: Date.now()
+            });
+            entries.sort((a, b) => a.timestamp - b.timestamp);
+            updateWheelAndList();
+        }
+
+        function deleteLocalEntry(id) {
+            entries = entries.filter(entry => entry.id !== id);
+            updateWheelAndList();
+        }
+
+        function clearAllLocalEntries() {
+            entries = [];
+            updateWheelAndList();
+        }
+
+        // --- PUBLIC CRUD WRAPPERS ---
+
+        async function addEntry(name) {
+            if (!name.trim()) return;
+
+            if (useLocalData) {
+                addLocalEntry(name);
+            } else if (isAuthReady) {
+                try {
+                    await addDoc(getEntriesCollection(), {
+                        name: name.trim(),
+                        timestamp: Date.now() 
+                    });
+                } catch (e) {
+                    console.error("Error adding document to Firestore: ", e);
+                }
+            } else {
+                console.warn("Authentication not ready. Cannot add entry.");
+            }
+            newEntryInput.value = ''; // Clear input
+        }
+
+        async function deleteEntry(id) {
+            if (useLocalData) {
+                deleteLocalEntry(id);
+            } else if (isAuthReady) {
+                try {
+                    await deleteDoc(doc(getEntriesCollection(), id));
+                } catch (e) {
+                    console.error("Error deleting document from Firestore: ", e);
+                }
+            }
+        }
+
+        async function clearAllEntries() {
+            if (entries.length === 0) return;
+
+            if (useLocalData) {
+                clearAllLocalEntries();
+            } else if (isAuthReady) {
+                clearAllButton.disabled = true;
+                try {
+                    const batch = writeBatch(db);
+                    entries.forEach(entry => {
+                        batch.delete(doc(getEntriesCollection(), entry.id));
+                    });
+                    await batch.commit();
+                } catch (e) {
+                    console.error("Error clearing all documents in Firestore: ", e);
+                } finally {
+                    clearAllButton.disabled = false;
+                }
+            }
+        }
+
+        // --- UI & ENTRY LIST MANAGEMENT ---
+
+        function updateWheelAndList() {
+            renderEntriesList();
+            drawWheel();
+            
+            // Update button state based on number of entries
+            const canSpin = entries.length > 1 && !isSpinning;
+            spinButton.disabled = !canSpin;
+            clearAllButton.disabled = entries.length === 0;
+
+            // Update entry count
+            entryCountSpan.textContent = `(${entries.length})`;
+
+            // --- MANUAL MODE UI UPDATE ---
+            manualWinnerSelect.disabled = isSpinning || entries.length < 2;
+            manualModeToggle.disabled = isSpinning || entries.length < 2;
+
+            if (isManualModeEnabled && entries.length >= 2) {
+                manualControls.classList.remove('opacity-50', 'pointer-events-none');
+            } else {
+                manualControls.classList.add('opacity-50', 'pointer-events-none');
+                manualModeToggle.checked = false; // Force toggle off if not enough entries
+                isManualModeEnabled = false;
+            }
+            // -----------------------------
+        }
+
+        function renderEntriesList() {
+            // Find the spacer element
+            const spacerEl = document.getElementById('scrollSpacer');
+
+            // Clear only the dynamically added list items (children before the spacer element)
+            let childrenToRemove = [];
+            let child = entriesList.firstChild;
+            while (child && child !== spacerEl) { // Stop clearing when we hit the spacer element
+                childrenToRemove.push(child);
+                child = child.nextSibling;
+            }
+            childrenToRemove.forEach(c => entriesList.removeChild(c));
+            
+            // Prepend new list items
+            const fragment = document.createDocumentFragment();
+
+            if (entries.length > 0) {
+                entries.forEach(entry => {
+                    // List Item rendering
+                    const li = document.createElement('div');
+                    li.className = 'entry-item flex items-center justify-between px-2'; 
+                    
+                    const nameSpan = document.createElement('span');
+                    nameSpan.textContent = entry.name;
+                    nameSpan.className = 'text-primary-text break-words flex-1 pr-2';
+
+                    const deleteBtn = document.createElement('button');
+                    deleteBtn.textContent = 'x';
+                    deleteBtn.className = 'text-red-500 hover:text-red-700 text-lg font-bold transition disabled:opacity-50 w-5 text-right';
+                    deleteBtn.onclick = () => deleteEntry(entry.id);
+                    deleteBtn.disabled = isSpinning;
+
+                    li.appendChild(nameSpan);
+                    li.appendChild(deleteBtn);
+                    fragment.appendChild(li);
+                });
+
+                // Insert all generated list items before the spacer, which pushes the spacer down.
+                entriesList.insertBefore(fragment, spacerEl);
+
+                // --- MANUAL SELECT OPTION UPDATE ---
+                manualWinnerSelect.innerHTML = ''; // Clear previous options
+                entries.forEach(entry => {
+                    const option = document.createElement('option');
+                    option.value = entry.id;
+                    option.textContent = entry.name;
+                    manualWinnerSelect.appendChild(option);
+                });
+                
+                // Ensure the manualWinnerId is valid or reset it
+                if (!entries.some(e => e.id === manualWinnerId)) {
+                    manualWinnerId = entries[0].id; // Default to the first entry
+                }
+                manualWinnerSelect.value = manualWinnerId;
+                
+            } else {
+                // If entries list is empty, just clear options
+                manualWinnerSelect.innerHTML = '<option>No entries available</option>';
+                manualWinnerId = null;
+            }
+        }
+        
+        // --- CANVAS DRAWING LOGIC (CLONE MODE) ---
+        
+        /**
+         * Draws the wheel based on current entries and rotation angle.
+         */
+        function drawWheel() {
+            const numSegments = entries.length;
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            // IMPORTANT: Set radius to half the min dimension, making it fill the canvas
+            const radius = Math.min(centerX, centerY); 
+            const centerRadius = radius * 0.2;
+            const segmentAngle = 2 * Math.PI / numSegments;
+            
+            // Clear canvas and apply current rotation
+            ctx.save();
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.translate(centerX, centerY);
+            // rotationAngle is applied here. It accumulates across spins until normalized at the end of the animation.
+            ctx.rotate(rotationAngle * Math.PI / 180); 
+            ctx.translate(-centerX, -centerY);
+
+            // --- POINTER COLOR LOGIC START ---
+            let currentPointerColor = colorPalette[0]; // Default color
+            
+            if (numSegments > 0) {
+                // 1. Calculate the angle under the pointer (0 degrees in viewport space)
+                const currentRotationNormalized = (rotationAngle % 360 + 360) % 360;
+                // Effective angle: how far into the segments we are (360 - rotation)
+                const effectiveAngle = (360 - currentRotationNormalized) % 360; 
+                
+                // 2. Determine the segment index under this angle
+                const segmentAngleDegrees = 360 / numSegments;
+                
+                // Index is floor(Effective Angle / Segment Angle)
+                const currentSegmentIndex = Math.floor(effectiveAngle / segmentAngleDegrees);
+                
+                // 3. Get the color and apply it to the pointer element
+                currentPointerColor = colorPalette[currentSegmentIndex % colorPalette.length];
+            }
+
+            if (pointerEl) {
+                pointerEl.style.borderRightColor = currentPointerColor;
+            }
+            // --- POINTER COLOR LOGIC END ---
+
+
+            // 1. Draw Segments
+            for (let i = 0; i < numSegments; i++) {
+                const startAngle = i * segmentAngle;
+                const endAngle = (i + 1) * segmentAngle;
+                const color = colorPalette[i % colorPalette.length];
+                const entry = entries[i].name;
+
+                // Draw Segment
+                ctx.beginPath();
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+                ctx.closePath();
+                ctx.fillStyle = color;
+                ctx.fill();
+                
+                // Draw Text
+                ctx.save();
+                ctx.translate(centerX, centerY);
+                const textAngle = startAngle + segmentAngle / 2;
+                ctx.rotate(textAngle);
+                
+                ctx.fillStyle = '#fff';
+                // Font size/weight adjustment to match the strong, white text on the segments
+                ctx.font = "900 24px Inter"; 
+                ctx.textAlign = "right";
+                ctx.textBaseline = "middle";
+                
+                // Add black shadow for text on segments, matching the image
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
+                ctx.shadowBlur = 4;
+                ctx.shadowOffsetX = 1;
+                ctx.shadowOffsetY = 1;
+                
+                const maxTextLength = 10; 
+                let displayEntry = entry.length > maxTextLength ? entry.substring(0, maxTextLength) + '...' : entry;
+
+                // Position the name text farther from the center circle (0.85 radius for closer positioning)
+                ctx.fillText(displayEntry, radius * 0.85, 0); 
+                
+                ctx.restore();
+            }
+            
+            // 2. Draw center circle (white)
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, centerRadius, 0, 2 * Math.PI);
+            ctx.fillStyle = '#fff';
+            ctx.fill();
+            ctx.strokeStyle = '#fff'; /* Keep white stroke for the inner circle */
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            
+            // Clear shadow for non-rotating center elements
+            ctx.shadowBlur = 0;
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = 0;
+
+            ctx.restore(); // Restore global context (removes wheel rotation)
+
+            // 3. Draw the center labels (Only show message if not enough entries)
+            if (entries.length < 2) {
+                // Draw message when empty/not enough entries
+                ctx.font = "bold 20px Inter";
+                ctx.fillStyle = "#888";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText("Add names to begin!", centerX, centerY);
+            }
+        }
+        
+        // --- IDLE SPIN LOGIC ---
+        function startIdleSpin() {
+            if (!isSpinning && !idleAnimationId) {
+                function idleAnimate() {
+                    rotationAngle += IDLE_SPEED;
+                    rotationAngle %= 360; // Keep angle normalized
+                    drawWheel();
+                    idleAnimationId = requestAnimationFrame(idleAnimate);
+                }
+                idleAnimationId = requestAnimationFrame(idleAnimate);
+            }
+        }
+
+        function stopIdleSpin() {
+            if (idleAnimationId) {
+                cancelAnimationFrame(idleAnimationId);
+                idleAnimationId = null;
+            }
+        }
+
+        // --- WHEEL SPINNING LOGIC ---
+
+        function spinWheel() {
+            if (isSpinning || entries.length < 2) return;
+
+            // Stop the idle spin immediately when a main spin begins
+            stopIdleSpin();
+
+            isSpinning = true;
+            spinButton.disabled = true;
+            newEntryInput.disabled = true;
+            clearAllButton.disabled = true;
+            manualModeToggle.disabled = true;
+            manualWinnerSelect.disabled = true;
+            
+            // 1. Determine Winner Index
+            let winningIndex;
+            let winner;
+
+            if (isManualModeEnabled && manualWinnerId) {
+                // MANUAL MODE: Find the index of the pre-selected ID
+                winningIndex = entries.findIndex(e => e.id === manualWinnerId);
+                if (winningIndex === -1) {
+                    // Fallback to random if the selected ID is somehow invalid
+                    winningIndex = Math.floor(Math.random() * entries.length);
+                }
+                console.log("Manual Mode Active. Selected Winner Index:", winningIndex);
+            } else {
+                // RANDOM MODE: Standard random selection
+                winningIndex = Math.floor(Math.random() * entries.length);
+            }
+
+            winner = entries[winningIndex];
+            const winnerColor = colorPalette[winningIndex % colorPalette.length];
+
+            // 2. Calculate Target Angle
+            const numSegments = entries.length;
+            const segmentAngle = 360 / numSegments;
+            const POINTER_ANGLE = 0; // Pointer is at the 3 o'clock position (0 degrees)
+
+            // Calculate the angle needed to center the winner under the pointer (3 o'clock)
+            // The segment's center is (winningIndex * segmentAngle) + (segmentAngle / 2).
+            // We want the rotation to bring this center angle to 0 degrees (minus some rotation).
+            const centerAngleOfWinner = (winningIndex * segmentAngle) + (segmentAngle / 2);
+
+            let desiredEndRotation = POINTER_ANGLE - centerAngleOfWinner;
+            desiredEndRotation = (desiredEndRotation % 360 + 360) % 360;
+
+            const currentRotationNormalized = (rotationAngle % 360 + 360) % 360;
+
+            let rotationNeededFromCurrent = desiredEndRotation - currentRotationNormalized;
+            if (rotationNeededFromCurrent < 0) {
+                rotationNeededFromCurrent += 360;
+            }
+
+            const extraRotations = 10 * 360;
+
+            const totalRotationAmount = extraRotations + rotationNeededFromCurrent;
+
+            const startAngle = rotationAngle; 
+            let targetRotation = totalRotationAmount;
+
+            // 3. Animation Loop (Easing function: Quintic Out)
+            const duration = 5000; // 5 seconds spin
+            let startTime = null;
+
+            function easeOutQuint(t) {
+                return 1 + (--t) * t * t * t * t;
+            }
+
+            function animate(timestamp) {
+                if (!startTime) startTime = timestamp;
+                const elapsed = timestamp - startTime;
+                const progress = Math.min(elapsed / duration, 1);
+                
+                // Calculate rotation based on easing
+                rotationAngle = startAngle + (targetRotation * easeOutQuint(progress));
+                
+                drawWheel(); // Redraw with new rotation (this also updates pointer color)
+
+                if (progress < 1) {
+                    requestAnimationFrame(animate);
+                } else {
+                    isSpinning = false;
+                    
+                    // Normalize the rotation angle ONLY at the end of the spin
+                    rotationAngle %= 360; 
+                    
+                    // Show result. The idle spin will remain stopped until modal is closed.
+                    setTimeout(() => showResult(winner.name, winner.id, winnerColor), 200);
+
+                    // Re-enable controls
+                    updateWheelAndList();
+                    
+                    // DO NOT restart the idle spin here. It is restarted in hideResult.
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // --- MODAL/RESULT LOGIC ---
+
+        function showResult(winnerName, winnerId, winnerColor) {
+            // Ensure idle spin is stopped when showing result (belt and suspenders)
+            stopIdleSpin(); 
+
+            lastWinnerId = winnerId; // Store the ID
+            winnerNameEl.textContent = winnerName;
+            
+            // Update the header bar color to match the winning segment's color
+            modalHeader.style.backgroundColor = winnerColor;
+            
+            // Set header text color based on background color brightness (Yellow is light, others are dark)
+            if (winnerColor === colorPalette[1]) { // If color is Yellow
+                modalHeader.classList.remove('is-dark');
+                closeModalX.style.color = '#202124'; // Set X to dark for contrast
+            } else {
+                modalHeader.classList.add('is-dark');
+                closeModalX.style.color = 'white'; // Set X to white
+            }
+
+            // Remove hidden and add flex, allowing CSS animation to run
+            resultModal.classList.remove('hidden');
+            resultModal.classList.add('flex');
+            resultModal.style.animation = 'fadeIn 0.3s ease-out forwards'; // Use simple fade in
+        }
+
+        function hideResult() {
+            // Remove flex and add hidden
+            resultModal.classList.remove('flex');
+            resultModal.classList.add('hidden');
+            lastWinnerId = null; // Clear winner ID on close
+            
+            // NEW: Restart the idle spin when the modal is closed.
+            startIdleSpin();
+        }
+
+        // Handler for the "Remove" button
+        removeWinnerButton.addEventListener('click', () => {
+            if (lastWinnerId) {
+                deleteEntry(lastWinnerId);
+            }
+            hideResult();
+        });
+
+        // --- EVENT LISTENERS ---
+
+        function resizeCanvas() {
+            const containerWidth = canvasWrapper.clientWidth;
+            const containerHeight = canvasWrapper.clientHeight;
+            const size = Math.min(containerWidth, containerHeight);
+            wheelCanvas.width = size;
+            wheelCanvas.height = size;
+            drawWheel();
+        }
+
+        wheelCanvas.addEventListener('click', () => spinWheel());
+        
+        document.addEventListener('keydown', (e) => {
+            // Restore Ctrl+Enter shortcut for spinning
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                spinWheel();
+            }
+        });
+
+        newEntryInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                e.stopPropagation();
+                addEntry(newEntryInput.value);
+            }
+        });
+        clearAllButton.addEventListener('click', () => clearAllEntries());
+
+        // --- MANUAL MODE EVENT LISTENERS ---
+        manualModeToggle.addEventListener('change', (e) => {
+            isManualModeEnabled = e.target.checked;
+            updateWheelAndList();
+        });
+
+        manualWinnerSelect.addEventListener('change', (e) => {
+            manualWinnerId = e.target.value;
+        });
+        // ----------------------------------------
+
+        // Close Modal handlers
+        closeModalButton.addEventListener('click', () => hideResult());
+        closeModalX.addEventListener('click', () => hideResult());
+        resultModal.addEventListener('click', (e) => {
+            if (e.target === resultModal) {
+                hideResult();
+            }
+        });
+
+        // --- APP STARTUP ---
+        window.onload = function() {
+            canvas = wheelCanvas;
+            ctx = canvas.getContext('2d');
+            
+            resizeCanvas(); 
+            window.addEventListener('resize', resizeCanvas);
+
+            initializeFirebase();
+            
+            // Start the slow spin immediately after setup
+            startIdleSpin();
+        }
+
+    </script>
+</body>
+</html>
